@@ -7,7 +7,7 @@ An OpenCode V2 TUI plugin that shows DeepSeek peak/off-peak pricing status, your
 - **Peak / off-peak indicator** in the footer whenever the active model uses the `deepseek` provider.
 - **Sidebar card** with:
   - current pricing period and the next peak/off-peak transition;
-  - DeepSeek account balance (total, with granted and topped-up amounts retained by the API parser);
+  - DeepSeek account balance;
   - current conversation tokens and costs:
     - **all off-peak** — OpenCode's own spend calculation (all usage at off-peak rates);
     - **all peak** — the same usage at peak rates;
@@ -40,6 +40,15 @@ Or clone this repository as a local OpenCode plugin directory:
 ```sh
 git clone https://github.com/virgile953/opencode-deepseek-status.git \
   ~/.config/opencode/plugins/deepseek-status
+```
+
+Or add the package to your OpenCode V2 configuration in `~/.config/opencode/opencode.json`:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["opencode-deepseek-status"]
+}
 ```
 
 OpenCode discovers directories under `~/.config/opencode/plugins/` automatically. Use `/reload` or restart OpenCode if the new plugin is not picked up immediately.
