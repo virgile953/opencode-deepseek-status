@@ -274,6 +274,30 @@ export function formatBalanceCompact(infos: readonly BalanceInfo[]): string {
   return infos.map((info) => formatAmount(info.currency, info.total)).join(" · ")
 }
 
+export function deepSeekKeyFromCredentials(payload: unknown): string | undefined {
+  const entries = Array.isArray(payload)
+    ? payload
+    : payload && typeof payload === "object" && Array.isArray((payload as { data?: unknown }).data)
+      ? (payload as { data: unknown[] }).data
+      : []
+
+  let fallback: string | undefined
+  for (const entry of entries) {
+    if (!entry || typeof entry !== "object") continue
+    const record = entry as Record<string, unknown>
+    if (record.integrationID !== "deepseek" || record.active === false) continue
+    const value = record.value
+    if (!value || typeof value !== "object") continue
+    const credential = value as Record<string, unknown>
+    if (credential.type !== "key" || typeof credential.key !== "string") continue
+    const key = credential.key.trim()
+    if (!key) continue
+    if (record.active === true) return key
+    if (!fallback) fallback = key
+  }
+  return fallback
+}
+
 export function formatUsdRate(amount: number): string {
   const fixed = amount.toFixed(4)
   const trimmed = fixed.replace(/0+$/, "").replace(/\.$/, "")

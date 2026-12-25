@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import {
+  deepSeekKeyFromCredentials,
   formatAmount,
   formatBalanceCompact,
   formatDuration,
@@ -78,7 +79,19 @@ type ConversationState = {
   loading: boolean
 }
 
-const readDeepSeekKey = async (): Promise<string | undefined> => {
+type CredentialClient = {
+  credential?: {
+    list?: () => Promise<unknown>
+  }
+}
+
+const readDeepSeekKey = async (client: CredentialClient): Promise<string | undefined> => {
+  try {
+    if (typeof client.credential?.list === "function") {
+      const key = deepSeekKeyFromCredentials(await client.credential.list())
+      if (key) return key
+    }
+  } catch {}
   try {
     const raw = await readFile(AUTH_PATH, "utf8")
     const auth: unknown = JSON.parse(raw)
@@ -199,8 +212,8 @@ export default {
       inflight = (async () => {
         if (!disposed) setLoading(true)
         try {
-          const key = await readDeepSeekKey()
-          if (!key) throw new Error("No DeepSeek key in OpenCode auth")
+          const key = await readDeepSeekKey(ctx.client)
+          if (!key) throw new Error("No DeepSeek API key in OpenCode credentials")
           const response = await fetch(BALANCE_URL, {
             headers: {
               Authorization: `Bearer ${key}`,

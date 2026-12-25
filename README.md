@@ -36,8 +36,9 @@ OpenCode discovers directories under `~/.config/opencode/plugins/` automatically
 
 The plugin reads your DeepSeek API key from:
 
-1. `~/.local/share/opencode/auth.json` (`deepseek.key`), or
-2. the `DEEPSEEK_API_KEY` environment variable.
+1. the active DeepSeek credential stored in OpenCode (the same credential used by OpenCode V2, via its credential API),
+2. `~/.local/share/opencode/auth.json` (`deepseek.key`) as a legacy fallback, or
+3. the `DEEPSEEK_API_KEY` environment variable.
 
 The key is only used for requests to `https://api.deepseek.com/user/balance` and is never logged or displayed.
 

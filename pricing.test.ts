@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import {
   costForTokens,
+  deepSeekKeyFromCredentials,
   formatAmount,
   formatBalanceCompact,
   formatDuration,
@@ -196,6 +197,31 @@ describe("balance", () => {
         { currency: "CNY", total: 10, granted: 0, toppedUp: 10 },
       ]),
     ).toBe("$3.34 · ¥10.00")
+  })
+})
+
+describe("OpenCode credentials", () => {
+  test("extracts the active DeepSeek API key from credential entries", () => {
+    expect(
+      deepSeekKeyFromCredentials({
+        data: [
+          { integrationID: "deepseek", active: false, value: { type: "key", key: "old-key" } },
+          { integrationID: "deepseek", active: true, value: { type: "key", key: " active-key " } },
+          { integrationID: "openai", active: true, value: { type: "key", key: "other-key" } },
+        ],
+      }),
+    ).toBe("active-key")
+    expect(
+      deepSeekKeyFromCredentials([
+        { integrationID: "deepseek", active: true, value: { type: "oauth", access: "token" } },
+        { integrationID: "deepseek", value: { type: "key", key: "fallback-key" } },
+      ]),
+    ).toBe("fallback-key")
+    expect(
+      deepSeekKeyFromCredentials([
+        { integrationID: "deepseek", active: false, value: { type: "key", key: "inactive-key" } },
+      ]),
+    ).toBeUndefined()
   })
 })
 
