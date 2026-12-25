@@ -1,0 +1,50 @@
+{
+  "name": "opencode-deepseek-status",
+  "version": "1.0.0",
+  "description": "OpenCode V2 TUI plugin showing DeepSeek peak/off-peak pricing, account balance, and current conversation cost breakdown.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Virgile (https://github.com/virgile953)",
+  "homepage": "https://github.com/virgile953/opencode-deepseek-status#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/virgile953/opencode-deepseek-status.git"
+  },
+  "bugs": {
+    "url": "https://github.com/virgile953/opencode-deepseek-status/issues"
+  },
+  "exports": {
+    ".": "./index.ts",
+    "./tui": "./tui.tsx"
+  },
+  "files": [
+    "index.ts",
+    "tui.tsx",
+    "pricing.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "opencode-tui-plugin",
+    "opencode-v2",
+    "deepseek",
+    "balance",
+    "pricing",
+    "peak",
+    "off-peak",
+    "tui"
+  ],
+  "scripts": {
+    "test": "bun test pricing.test.ts"
+  },
+  "dependencies": {
+    "@opencode/plugin": "latest"
+  },
+  "peerDependencies": {
+    "@opentui/core": ">=0.8.0",
+    "@opentui/solid": ">=0.8.0",
+    "solid-js": ">=1.9.0"
+  }
+}

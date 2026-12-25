@@ -23,7 +23,19 @@ Chinese public holiday dates for 2026 and 2027 are embedded. Update `CHINESE_PUB
 
 ## Installation
 
-Clone this repository as a local OpenCode plugin directory:
+Install the published plugin with OpenCode:
+
+```sh
+opencode plugin add opencode-deepseek-status
+```
+
+Alternatively install directly from GitHub:
+
+```sh
+opencode plugin add github:virgile953/opencode-deepseek-status
+```
+
+Or clone this repository as a local OpenCode plugin directory:
 
 ```sh
 git clone https://github.com/virgile953/opencode-deepseek-status.git \
