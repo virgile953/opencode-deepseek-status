@@ -8,11 +8,13 @@ An OpenCode V2 TUI plugin that shows DeepSeek peak/off-peak pricing status, your
 - **Sidebar card** with:
   - current pricing period and the next peak/off-peak transition;
   - DeepSeek account balance;
-  - current conversation tokens and costs:
+  - current conversation tokens and costs, including subagent sessions:
     - **all off-peak** — OpenCode's own spend calculation (all usage at off-peak rates);
     - **all peak** — the same usage at peak rates;
-    - **actual** — each assistant message rated using its timestamp and model (supports mixed Flash/Pro usage).
-- Refreshes balance every 60 seconds and conversation usage as the session runs.
+    - **actual** — each assistant message rated using its timestamp and model (supports mixed Flash/Pro usage), including subagents;
+    - **subagents** — count and combined actual cost of subagent sessions;
+    - hovering **actual** or **subagents** shows a per-session breakdown (main + each subagent, message count and actual cost).
+- Refreshes balance every 60 seconds and conversation usage as the session and its subagents run.
 - Palette command and slash command: **DeepSeek: Refresh balance** / `/deepseek`.
 
 ## Pricing schedule
@@ -63,7 +65,7 @@ The plugin reads your DeepSeek API key from:
 
 The key is only used for requests to `https://api.deepseek.com/user/balance` and is never logged or displayed.
 
-Conversation costs are only shown for assistant messages from the `deepseek` provider. The free `opencode/deepseek-v4.1-flash-free` model is intentionally ignored because it is not billed to your DeepSeek account.
+Conversation costs are only shown for assistant messages from the `deepseek` provider, across the current session and its descendant subagent sessions. The free `opencode/deepseek-v4.1-flash-free` model is intentionally ignored because it is not billed to your DeepSeek account.
 
 ## Development
 

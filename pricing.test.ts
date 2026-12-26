@@ -18,6 +18,7 @@ import {
   pricingPeriod,
   ratesForPeriod,
   summarizeConversation,
+  summarizeConversationSessions,
   type UsageMessage,
   type UsageTokens,
 } from "./pricing.ts"
@@ -278,6 +279,71 @@ describe("conversation usage and costs", () => {
     ])
     expect(stats.messages).toBe(1)
     expect(stats.unpricedMessages).toBe(1)
+  })
+
+  test("combines root and subagent sessions with a per-session breakdown", () => {
+    const summary = summarizeConversationSessions([
+      {
+        sessionID: "root",
+        agent: "build",
+        title: "Main conversation",
+        isRoot: true,
+        messages: [message("deepseek-flash", "2026-12-21T02:00:00Z", tokens(1_000_000, 0, 0, 0))],
+      },
+      {
+        sessionID: "child-flash",
+        agent: "explore",
+        title: "Explore code",
+        isRoot: false,
+        messages: [message("deepseek-flash", "2026-12-19T02:00:00Z", tokens(0, 1_000_000, 1_000_000, 0))],
+      },
+      {
+        sessionID: "child-pro",
+        agent: "general",
+        title: "Pro work",
+        isRoot: false,
+        messages: [message("deepseek-v4-pro", "2026-12-21T05:00:00Z", tokens(1_000_000, 0, 0, 0))],
+      },
+      {
+        sessionID: "child-unpriced",
+        agent: "general",
+        title: "Unpriced work",
+        isRoot: false,
+        messages: [message("other-model", "2026-12-21T05:00:00Z", tokens(1_000_000, 0, 0, 0))],
+      },
+    ])
+
+    expect(summary.sessions).toHaveLength(4)
+    expect(summary.sessions[0]).toMatchObject({
+      sessionID: "root",
+      agent: "build",
+      title: "Main conversation",
+      isRoot: true,
+    })
+    expect(summary.sessions[1]).toMatchObject({
+      sessionID: "child-flash",
+      agent: "explore",
+      title: "Explore code",
+      isRoot: false,
+      messages: 1,
+      actualCost: 1.2,
+    })
+    expect(summary.sessions[3].unpricedMessages).toBe(1)
+
+    expect(summary.overall.messages).toBe(3)
+    expect(summary.overall.unpricedMessages).toBe(1)
+    expect(summary.overall.tokens).toEqual({
+      cacheHit: 0,
+      cacheMiss: 2_000_000,
+      output: 1_000_000,
+      reasoning: 1_000_000,
+    })
+    // Off-peak: root Flash 0.15 + child Flash output/reasoning 1.2 + Pro 0.66
+    expect(summary.overall.offPeakCost).toBeCloseTo(2.01, 10)
+    // Peak: root Flash 0.30 + child Flash output/reasoning 2.4 + Pro 1.32
+    expect(summary.overall.peakCost).toBeCloseTo(4.02, 10)
+    // Actual: peak root Flash 0.30 + off-peak child Flash 1.2 + off-peak Pro 0.66
+    expect(summary.overall.actualCost).toBeCloseTo(2.16, 10)
   })
 
   test("formats token counts and USD costs compactly", () => {

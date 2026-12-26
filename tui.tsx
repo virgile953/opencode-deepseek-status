@@ -16,9 +16,10 @@ import {
   offPeakReason,
   offPeakReasonLabel,
   parseBalanceResponse,
-  summarizeConversation,
+  summarizeConversationSessions,
   type Balance,
-  type ConversationStats,
+  type ConversationSessionStats,
+  type ConversationSummary,
   type UsageMessage,
 } from "./pricing.ts"
 
@@ -74,9 +75,33 @@ const describeError = (error: unknown): string => {
 
 type ConversationState = {
   sessionID: string
-  stats: ConversationStats | null
+  summary: ConversationSummary | null
   error: string | null
   loading: boolean
+}
+
+type ChildSessionInfo = {
+  id: string
+  agent?: string
+  title?: string
+}
+
+const mapWithConcurrency = async <T, R>(
+  items: readonly T[],
+  limit: number,
+  map: (item: T) => Promise<R>,
+): Promise<R[]> => {
+  const results = new Array<R>(items.length)
+  let index = 0
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (index < items.length) {
+      const current = index
+      index += 1
+      results[current] = await map(items[current])
+    }
+  })
+  await Promise.all(workers)
+  return results
 }
 
 type CredentialClient = {
@@ -122,6 +147,7 @@ export default {
     let disposed = false
     let inflight: Promise<void> | null = null
     let conversationRequest = 0
+    let activeConversationFamily = new Set<string>()
 
     const fetchConversationUsage = async (sessionID: string): Promise<UsageMessage[]> => {
       const usage: UsageMessage[] = []
@@ -156,19 +182,74 @@ export default {
       return usage
     }
 
+    const fetchChildSessions = async (rootID: string): Promise<ChildSessionInfo[]> => {
+      const children: ChildSessionInfo[] = []
+      const seen = new Set<string>([rootID])
+      const queue = [rootID]
+
+      while (queue.length > 0) {
+        const parentID = queue.shift()!
+        let cursor: string | undefined
+        for (let page = 0; page < 500; page += 1) {
+          const response = await ctx.client.session.list({
+            parentID,
+            limit: 100,
+            ...(cursor ? { cursor } : { order: "desc" as const }),
+          })
+          const batch = response.data
+          let added = 0
+          for (const session of batch) {
+            if (seen.has(session.id)) continue
+            seen.add(session.id)
+            added += 1
+            children.push({ id: session.id, agent: session.agent, title: session.title })
+            queue.push(session.id)
+          }
+          const next = response.cursor.next ?? undefined
+          if (!next || next === cursor || batch.length === 0 || added === 0) break
+          cursor = next
+        }
+      }
+
+      return children
+    }
+
     const loadConversationStats = async (sessionID: string) => {
       const request = ++conversationRequest
+      activeConversationFamily = new Set([sessionID])
       setConversationState((current) =>
         current?.sessionID === sessionID
           ? { ...current, loading: true, error: null }
-          : { sessionID, stats: null, error: null, loading: true },
+          : { sessionID, summary: null, error: null, loading: true },
       )
       try {
-        const messages = await fetchConversationUsage(sessionID)
+        const rootInfo = ctx.data.session.get(sessionID)
+        const [rootMessages, children] = await Promise.all([
+          fetchConversationUsage(sessionID),
+          fetchChildSessions(sessionID),
+        ])
+        const childUsages = await mapWithConcurrency(children, 4, async (child) => ({
+          sessionID: child.id,
+          agent: child.agent,
+          title: child.title,
+          isRoot: false,
+          messages: await fetchConversationUsage(child.id),
+        }))
         if (disposed || request !== conversationRequest) return
+        const summary = summarizeConversationSessions([
+          {
+            sessionID,
+            agent: rootInfo?.agent,
+            title: rootInfo?.title,
+            isRoot: true,
+            messages: rootMessages,
+          },
+          ...childUsages,
+        ])
+        activeConversationFamily = new Set(summary.sessions.map((slice) => slice.sessionID))
         setConversationState({
           sessionID,
-          stats: summarizeConversation(messages),
+          summary,
           error: null,
           loading: false,
         })
@@ -176,7 +257,7 @@ export default {
         if (disposed || request !== conversationRequest) return
         setConversationState((current) => ({
           sessionID,
-          stats: current?.sessionID === sessionID ? current.stats : null,
+          summary: current?.sessionID === sessionID ? current.summary : null,
           error: describeError(error),
           loading: false,
         }))
@@ -304,13 +385,58 @@ export default {
     const conversationLine = (label: string, value: string) => `${label.padEnd(11)} ${value}`
 
     const ConversationLines = (props: { sessionID: string }) => {
+      const [breakdownOpen, setBreakdownOpen] = createSignal(false)
+      let breakdownCloseTimer: ReturnType<typeof setTimeout> | undefined
+
+      const cancelBreakdownClose = () => {
+        if (breakdownCloseTimer !== undefined) {
+          clearTimeout(breakdownCloseTimer)
+          breakdownCloseTimer = undefined
+        }
+      }
+      const openBreakdown = () => {
+        cancelBreakdownClose()
+        setBreakdownOpen(true)
+      }
+      const closeBreakdownSoon = () => {
+        cancelBreakdownClose()
+        breakdownCloseTimer = setTimeout(() => {
+          breakdownCloseTimer = undefined
+          setBreakdownOpen(false)
+        }, 250)
+      }
+      onCleanup(cancelBreakdownClose)
+
       const state = () => {
         const current = conversationState()
         return current && current.sessionID === props.sessionID ? current : null
       }
-      const stats = () => state()?.stats ?? null
+      const summary = () => state()?.summary ?? null
+      const stats = () => summary()?.overall ?? null
       const error = () => state()?.error
       const loading = () => state()?.loading ?? true
+      const sessions = () => summary()?.sessions ?? []
+      const subagents = () =>
+        sessions().filter((slice) => !slice.isRoot && (slice.messages > 0 || slice.unpricedMessages > 0))
+      const subagentCost = () => subagents().reduce((total, slice) => total + slice.actualCost, 0)
+      const orderedSessions = () =>
+        sessions()
+          .filter((slice) => slice.isRoot || slice.messages > 0 || slice.unpricedMessages > 0)
+          .sort((left, right) => {
+            if (left.isRoot !== right.isRoot) return left.isRoot ? -1 : 1
+            return right.actualCost - left.actualCost
+          })
+      const sessionLabel = (slice: ConversationSessionStats) => {
+        if (slice.isRoot) return "main"
+        const title = slice.title?.replace(/\s+/g, " ").trim()
+        if (title) return title
+        const agent = slice.agent?.replace(/\s+/g, " ").trim()
+        if (agent) return agent
+        return slice.sessionID.slice(-8)
+      }
+      const breakdownLine = (slice: ConversationSessionStats) =>
+        `${cutCols(sessionLabel(slice), 15).padEnd(15)} ${String(slice.messages).padStart(3)} ${formatUsdCost(slice.actualCost)}`
+
       return (
         <box flexDirection="column">
           <Show
@@ -359,9 +485,59 @@ export default {
                   <text fg={ctx.theme.text.muted} wrapMode="none">
                     {cutCols(conversationLine("all peak", formatUsdCost(current().peakCost)), 36)}
                   </text>
-                  <text fg={ctx.theme.text.base} wrapMode="none">
-                    {cutCols(conversationLine("actual", formatUsdCost(current().actualCost)), 36)}
+                  <text
+                    fg={ctx.theme.text.base}
+                    wrapMode="none"
+                    onMouseOver={openBreakdown}
+                    onMouseOut={closeBreakdownSoon}
+                  >
+                    {cutCols(
+                      conversationLine(
+                        subagents().length > 0 ? "actual (hover)" : "actual",
+                        formatUsdCost(current().actualCost),
+                      ),
+                      36,
+                    )}
                   </text>
+                  <Show when={subagents().length > 0}>
+                    <text
+                      fg={ctx.theme.text.muted}
+                      wrapMode="none"
+                      onMouseOver={openBreakdown}
+                      onMouseOut={closeBreakdownSoon}
+                    >
+                      {cutCols(
+                        conversationLine(
+                          "subagents",
+                          `${subagents().length} · ${formatUsdCost(subagentCost())}`,
+                        ),
+                        36,
+                      )}
+                    </text>
+                  </Show>
+                  <Show when={breakdownOpen() && subagents().length > 0}>
+                    <box
+                      flexDirection="column"
+                      onMouseOver={openBreakdown}
+                      onMouseOut={closeBreakdownSoon}
+                    >
+                      <text fg={ctx.theme.text.muted} wrapMode="none">
+                        {cutCols("Breakdown · msgs · actual", 36)}
+                      </text>
+                      <For each={orderedSessions()}>
+                        {(slice) => (
+                          <text
+                            fg={ctx.theme.text.muted}
+                            wrapMode="none"
+                            onMouseOver={openBreakdown}
+                            onMouseOut={closeBreakdownSoon}
+                          >
+                            {cutCols(breakdownLine(slice), 36)}
+                          </text>
+                        )}
+                      </For>
+                    </box>
+                  </Show>
                 </Show>
                 <Show when={current().messages === 0}>
                   <text fg={ctx.theme.text.muted} wrapMode="none">No usage yet</text>
@@ -400,11 +576,31 @@ export default {
     )
 
     const refreshActiveConversation = (event: { data: { sessionID: string } }) => {
-      if (event.data.sessionID === activeConversationSession()) {
+      const active = activeConversationSession()
+      if (!active) return
+      const sessionID = event.data.sessionID
+      if (
+        sessionID === active ||
+        activeConversationFamily.has(sessionID) ||
+        ctx.data.session.root(sessionID) === ctx.data.session.root(active)
+      ) {
+        setConversationVersion((value) => value + 1)
+      }
+    }
+    const refreshOnSessionCreated = (event: { data: { sessionID: string; parentID?: string } }) => {
+      const active = activeConversationSession()
+      if (!active || !event.data.parentID) return
+      const parentID = event.data.parentID
+      if (
+        parentID === active ||
+        activeConversationFamily.has(parentID) ||
+        ctx.data.session.root(parentID) === ctx.data.session.root(active)
+      ) {
         setConversationVersion((value) => value + 1)
       }
     }
     const eventOffs = [
+      ctx.data.on("session.created", refreshOnSessionCreated),
       ctx.data.on("session.step.ended", refreshActiveConversation),
       ctx.data.on("session.execution.succeeded", refreshActiveConversation),
       ctx.data.on("session.execution.failed", refreshActiveConversation),
@@ -431,6 +627,7 @@ export default {
           onCleanup(() => {
             setSidebarOpen(false)
             setActiveConversationSession("")
+            activeConversationFamily = new Set()
           })
           createEffect(() => {
             const sessionID = input.sessionID || ""

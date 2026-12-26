@@ -58,6 +58,26 @@ export type ConversationStats = {
   actualCost: number
 }
 
+export type ConversationSessionUsage = {
+  sessionID: string
+  agent?: string
+  title?: string
+  isRoot: boolean
+  messages: readonly UsageMessage[]
+}
+
+export type ConversationSessionStats = ConversationStats & {
+  sessionID: string
+  agent?: string
+  title?: string
+  isRoot: boolean
+}
+
+export type ConversationSummary = {
+  overall: ConversationStats
+  sessions: ConversationSessionStats[]
+}
+
 export type ModelPricing = {
   tier: "flash" | "pro"
   label: string
@@ -313,8 +333,8 @@ export function costForTokens(tokens: UsageTokens, rates: TokenRates): number {
   ) / 1_000_000
 }
 
-export function summarizeConversation(messages: readonly UsageMessage[]): ConversationStats {
-  const stats: ConversationStats = {
+function emptyConversationStats(): ConversationStats {
+  return {
     messages: 0,
     unpricedMessages: 0,
     tokens: { cacheHit: 0, cacheMiss: 0, output: 0, reasoning: 0 },
@@ -322,6 +342,22 @@ export function summarizeConversation(messages: readonly UsageMessage[]): Conver
     peakCost: 0,
     actualCost: 0,
   }
+}
+
+function addConversationStats(target: ConversationStats, source: ConversationStats): void {
+  target.messages += source.messages
+  target.unpricedMessages += source.unpricedMessages
+  target.tokens.cacheHit += source.tokens.cacheHit
+  target.tokens.cacheMiss += source.tokens.cacheMiss
+  target.tokens.output += source.tokens.output
+  target.tokens.reasoning += source.tokens.reasoning
+  target.offPeakCost += source.offPeakCost
+  target.peakCost += source.peakCost
+  target.actualCost += source.actualCost
+}
+
+export function summarizeConversation(messages: readonly UsageMessage[]): ConversationStats {
+  const stats = emptyConversationStats()
 
   for (const message of messages) {
     const pricing = pricingForModel(message.modelID)
@@ -345,6 +381,27 @@ export function summarizeConversation(messages: readonly UsageMessage[]): Conver
   }
 
   return stats
+}
+
+export function summarizeConversationSessions(
+  sessions: readonly ConversationSessionUsage[],
+): ConversationSummary {
+  const overall = emptyConversationStats()
+  const breakdown: ConversationSessionStats[] = []
+
+  for (const session of sessions) {
+    const stats = summarizeConversation(session.messages)
+    addConversationStats(overall, stats)
+    breakdown.push({
+      ...stats,
+      sessionID: session.sessionID,
+      agent: session.agent,
+      title: session.title,
+      isRoot: session.isRoot,
+    })
+  }
+
+  return { overall, sessions: breakdown }
 }
 
 function trimDecimal(value: number, digits: number): string {
