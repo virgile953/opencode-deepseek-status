@@ -1,6 +1,6 @@
 {
   "name": "opencode-deepseek-status",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "OpenCode V2 TUI plugin showing DeepSeek peak/off-peak pricing, account balance, and current conversation cost breakdown.",
   "type": "module",
   "license": "MIT",
